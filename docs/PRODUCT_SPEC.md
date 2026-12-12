@@ -1,0 +1,53 @@
+# MENTORA product spec
+
+## Objective
+Turn any study material into a tutor that checks real understanding (PS-01, Edvinci AI Hackathon 2026).
+
+## Target audience
+Students, university learners and working professionals.
+
+## Six mandatory requirements
+1. Upload PDF or paste plain-text study material.
+2. Generate questions that test actual understanding.
+3. Evaluate free-text answers with scores, correct points, missing points and source references.
+4. Track weak topics and provide targeted practice.
+5. Detect questions outside the uploaded material and say so honestly.
+6. Support at least two languages for questions and feedback.
+
+## Screens
+- **Dashboard** (`/dashboard`): greeting, activity stats, recent materials, weak topics, Start Learning and Upload Material actions.
+- **My Library** (`/library`): PDF dropzone, text input, material list with status, delete with confirmation.
+- **Learning Session** (`/tutor`): topic, question and category, answer box, language selector, progress, source panel, feedback area.
+- **Weak Topics** (`/progress`): topics ranked by understanding, attempt counts, practice action.
+
+## Roadmap
+| Session | Goal |
+| --- | --- |
+| 1 | Frontend foundation with demo data (done) |
+| 2 | Express backend, local persistence, PDF and text ingestion, connected Library (done) |
+| 3 | Gemini via backend, lightweight retrieval, grounded question generation and evaluation with source references (done) |
+| 4 | Store answer history, real weak-topic tracking and targeted practice |
+| 5 | Polish, Hindi quality review, hardening, demo preparation |
+
+## Guardrails
+- Never expose or commit an API key; Gemini is called server-side only.
+- Never present demo data or placeholder feedback as real results.
+- Say plainly when a question is not covered by the uploaded material.
+- Label anything not yet connected as such.
+- Keep scope per session; avoid over-engineering.
+
+## Session 2 additions
+
+- **Ingestion:** PDFs (max 20 MB) are validated by extension, MIME type and file signature, then text is extracted per page and stored with page numbers. Pasted text (max 500,000 characters) is stored as-is.
+- **Honesty about limits:** scanned or image-only PDFs are rejected with a clear message (no OCR yet); PDFs with some empty pages are marked "Partly extracted".
+- **Storage:** local files only (`server/data` metadata and text, `server/uploads` original PDFs). Single-user prototype storage, not production-grade, no authentication.
+- **Data shape for Session 3:** each material has `text` plus `pages: [{ pageNumber, text }]` (null for pasted text) so questions and feedback can cite page numbers. No chunking or embeddings yet.
+
+## Session 3 additions
+
+- **AI tutor:** pick a material, topic, question type (explain, why, what if, find the mistake, apply), difficulty and language (English or Hindi); get one understanding-based question; write an answer; receive a score out of 10, verdict, correct points, missing points, misconceptions, unsupported claims, an improvement tip and source references with PDF page numbers.
+- **Grounding:** all questions and grades come from passages retrieved from the selected material only (BM25 keyword retrieval on the server, no embeddings). Expected concepts and evidence stay on the server; the browser sends only a question id and the answer.
+- **Honesty:** if the material does not cover the topic, or the model cannot support a reliable answer, MENTORA says so and suggests topics found in the material. It never answers from general knowledge.
+- **Safety:** uploaded documents and student answers are treated as untrusted data and escaped inside delimited prompt blocks; the model's JSON is validated; scores are capped by server rules; source references are mapped by the server so page numbers cannot be invented.
+- **Privacy:** the Gemini key lives only in `server/.env`. Student answers are not stored or logged.
+- **Known gaps:** keyword retrieval can miss paraphrased topics; no answer history yet; Hindi output quality depends on the model and has not been reviewed by a Hindi speaker.
