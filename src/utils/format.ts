@@ -24,3 +24,7 @@ export function understandingLevel(score: number): { label: string; tone: 'low' 
   if (score < 70) return { label: 'Developing', tone: 'mid' }
   return { label: 'Strong', tone: 'high' }
 }
+
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+}

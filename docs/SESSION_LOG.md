@@ -94,3 +94,55 @@ Not performed: any check in a real browser (the Learning Session UI, responsive 
 
 ### Next session (4)
 Store answer history per material and topic, compute real weak-topic and understanding data from evaluations, targeted practice from weak topics, connect the Dashboard and Weak Topics pages to real data.
+
+## Session 4 of 5: Weak-topic tracking and targeted practice
+
+### Work completed
+- `AttemptStorage` (`attempts.json`, atomic writes, corruption-safe, duplicate-proof by question id) and recording inside the existing evaluation pipeline, after a fully validated evaluation only. No answer text stored.
+- `AnalyticsService` with a pure `classifyTopic` rule, topic grouping per material, summaries, activity and series. Thresholds centralised in `analyticsConfig`.
+- Read-only endpoints: `/api/analytics/summary`, `/topics`, `/weak-topics`, `/materials/:materialId`, `/activity`. `POST /api/tutor/evaluate` additionally returns `attemptRecorded` and `topicProgress` (backward compatible).
+- Material deletion also removes that material's attempts.
+- Frontend: real Weak Topics page (`/weak-topics`, new route) and Progress page (`/progress`, new sidebar item), real Dashboard, targeted practice mode in the Learning Session (auto-selects material and topic, auto-generates a fresh question, difficulty control, saved-progress note). Demonstration data and its labels removed.
+- Docs updated.
+
+### Files changed
+New: `server/src/services/{attemptStorage,analyticsService}.ts`, `server/src/routes/analytics.ts`, `server/src/types/analytics.ts`, `server/tests/analytics.test.ts`, `src/api/analytics.ts`, `src/hooks/useApiData.ts`, `src/utils/practice.ts`, `src/pages/WeakTopicsPage.tsx`, `src/components/progress/{ActivityList,ScoreTrendChart,labels}`, `src/components/tutor/{DifficultyToggle,ProgressNote}.tsx`.
+Modified: `server/src/{app,config}.ts`, `server/src/services/tutorService.ts`, `src/App.tsx`, `src/pages/{Dashboard,Progress,Tutor,Library}Page.tsx`, `src/components/progress/TopicCard.tsx`, `src/components/dashboard/WeakTopicsSummary.tsx`, `src/components/tutor/SetupPanel.tsx`, `src/components/layout/navItems.ts`, `src/types/index.ts`, `src/utils/format.ts`, docs.
+Deleted: `src/data/sampleData.ts`, `src/components/common/DemoBadge.tsx` (demonstration-only).
+
+### Dependencies added
+None.
+
+### Tests performed
+`npm test`: 79 tests in 12 suites, all passed (55 from Sessions 2 and 3, 24 new). New tests cover attempt recording, no recording on failure or insufficient evidence, duplicate and concurrent submissions, forged scores ignored, restart persistence, deletion, the weak-topic rule, separation of materials, the practice link helper, and an end-to-end flow with a mocked Gemini (two wrong answers flag a topic, practice answers update it). `npm run build`, `npm run lint` (0 warnings, 0 errors) and `npm run typecheck:server` passed. Real server and Vite proxy checked for the new endpoints and all five pages (HTTP 200).
+Not performed: any real Gemini call (no key in the build environment) and any browser testing. The full workflow with actual Gemini and the UI screens still need to be checked on the developer's machine.
+
+### Known limitations
+- Analytics only include answers evaluated after this update.
+- Topics are free text; different wordings of one idea are separate topics.
+- A topic with average exactly 5/10 stays flagged even if the latest answer was good; the reason text acknowledges the improvement, and one more good answer clears it.
+- Grades come from the AI and can be imperfect, which feeds into the weak-topic status.
+- No browser-level testing yet. Git commit not created (no Git identity in the build environment).
+
+### Next session (5)
+Polish and hardening: real-browser pass on every screen and mobile, Hindi quality review, error and empty-state review, demo script and sample data for the presentation, performance and latency tuning, final README and submission checklist.
+
+## Session 4 fix: evaluation source validation
+
+### The bug
+In `tutorService.evaluate`, passage ids cited by the model were filtered against the question's stored evidence, but a point whose ids were all invalid was still kept, with an empty `sources` list. The score cap ("no correct point means at most 3/10") only checked whether `correctPoints` was empty, so one unsourced "correct point" disabled the cap and could earn unsupported credit. It also inflated the saved attempt's `correctPointCount`. Separately, the list was truncated to 8 items before any filtering, so padding with invalid points could push valid ones out.
+
+### The fix (`server/src/services/tutorService.ts`)
+- Correct points are kept only if they have at least one server-verified source reference; others are discarded. Filtering happens before the length cap.
+- The score caps and the saved attempt use only the validated lists.
+- Misconceptions need a verified source too. Without one, the student's statement is shown under "unsupported claims" (unverified), with no correction presented as fact, and it does not trigger the misconception cap.
+- Missing points keep their verified references only. They are gaps, not claims of credit, and cannot change the score.
+- The system prompt now tells the model that unsourced points are discarded. Client-supplied evidence and scores are still ignored.
+
+### Regression tests (10 added to `server/tests/tutor.test.ts`)
+Valid id earns credit; invented-only ids earn none; no ids or non-string ids earn none; valid and invalid mixed keeps only valid references; invalid-only points cannot bypass the cap (even three of them with a model score of 10); padding cannot push out valid points; unsourced misconception is not shown as an error; sourced misconception is kept and still caps; missing points show only verified references; forged client evidence and scores are ignored. With the old behaviour temporarily restored, 5 of these fail.
+
+### Remaining limitations
+- A valid id only proves the cited passage exists in the question's evidence, not that it truly supports the specific point. Semantic support is still the model's judgement.
+- Missing points may legitimately show no references.
+- A point discarded for lacking a source is not shown to the student, which can occasionally withhold credit for a genuinely correct idea the model failed to cite. The score explanation is the model's own text and may not mention this.

@@ -124,7 +124,7 @@ export default function LibraryPage() {
       <ConfirmDialog
         open={pendingDelete !== null}
         title="Delete this material?"
-        message={pendingDelete ? `"${pendingDelete.name}" and its extracted text will be permanently removed from this computer.` : ''}
+        message={pendingDelete ? `"${pendingDelete.name}" its extracted text and your learning records for it (scores and weak-topic data) will be permanently removed from this computer.` : ''}
         confirmLabel="Delete"
         onConfirm={confirmDelete}
         onCancel={() => setPendingDelete(null)}

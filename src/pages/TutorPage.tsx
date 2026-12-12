@@ -1,27 +1,31 @@
 import { Info, Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { evaluateAnswer, generateQuestion, getTopics, getTutorStatus, type TutorStatus } from '../api/tutor'
 import ErrorNotice from '../components/common/ErrorNotice'
 import PageHeader from '../components/common/PageHeader'
 import EvaluationResult from '../components/tutor/EvaluationResult'
+import DifficultyToggle from '../components/tutor/DifficultyToggle'
+import ProgressNote from '../components/tutor/ProgressNote'
 import QuestionCard from '../components/tutor/QuestionCard'
 import SetupPanel, { type SetupValues } from '../components/tutor/SetupPanel'
 import Stepper from '../components/tutor/Stepper'
 import { useMaterials } from '../hooks/useMaterials'
-import type { Evaluation, InsufficientEvidence, TutorQuestion } from '../types'
+import type { Evaluation, InsufficientEvidence, TopicStats, TutorQuestion } from '../types'
+import { parsePracticeParams } from '../utils/practice'
 
 type Failed = { message: string; retry: () => void } | null
 
 export default function TutorPage() {
   const { materials, state: materialsState, error: materialsError, reload } = useMaterials()
   const [params] = useSearchParams()
+  const practice = parsePracticeParams(params)
   const [status, setStatus] = useState<TutorStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
 
   const [values, setValues] = useState<SetupValues>({
-    materialId: '',
-    topic: params.get('topic') ?? '',
+    materialId: practice.materialId ?? '',
+    topic: practice.topic,
     questionType: 'why',
     difficulty: 'medium',
     language: 'en',
@@ -36,6 +40,8 @@ export default function TutorPage() {
   const [insufficient, setInsufficient] = useState<InsufficientEvidence | null>(null)
   const [failed, setFailed] = useState<Failed>(null)
   const [answeredCount, setAnsweredCount] = useState(0)
+  const [saved, setSaved] = useState<{ recorded: boolean; progress: TopicStats | null } | null>(null)
+  const autoStarted = useRef(false)
 
   useEffect(() => {
     getTutorStatus().then(setStatus).catch((e: Error) => setStatusError(e.message))
@@ -66,6 +72,7 @@ export default function TutorPage() {
     setFailed(null)
     setInsufficient(null)
     setEvaluation(null)
+    setSaved(null)
     setQuestion(null)
     setAnswer('')
     try {
@@ -87,6 +94,7 @@ export default function TutorPage() {
       const res = await evaluateAnswer(question.id, answer)
       if (res.status === 'ok') {
         setEvaluation(res.evaluation)
+        setSaved({ recorded: res.attemptRecorded, progress: res.topicProgress })
         setAnsweredCount((n) => n + 1)
       } else setInsufficient(res)
     } catch (e) {
@@ -99,9 +107,19 @@ export default function TutorPage() {
   function newQuestion() {
     setQuestion(null)
     setEvaluation(null)
+    setSaved(null)
     setAnswer('')
     setFailed(null)
   }
+
+  // Targeted practice: open straight into a fresh question for the chosen material and topic.
+  const practiceMaterial = practice.practice ? materials.find((m) => m.id === practice.materialId) : undefined
+  const practiceReady = Boolean(practiceMaterial) && materialsState === 'ready' && status?.aiConfigured === true
+  useEffect(() => {
+    if (!practiceReady || autoStarted.current) return
+    autoStarted.current = true
+    queueMicrotask(() => void generate())
+  }, [practiceReady]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const step: 0 | 1 | 2 = evaluation ? 2 : question ? 1 : 0
 
@@ -117,6 +135,19 @@ export default function TutorPage() {
         <Stepper current={step} />
         {answeredCount > 0 && <p className="text-sm text-ink-soft">Answered this session: {answeredCount}</p>}
       </div>
+
+      {practice.practice && (
+        <div className="rounded-2xl border border-brand-100 bg-brand-50 px-4 py-3 text-sm text-brand-700">
+          <p className="font-medium">Practice mode: {practice.topic}</p>
+          <p className="mt-0.5">
+            {practiceMaterial
+              ? `Questions come from "${practiceMaterial.name}" and each answer updates your Weak Topics.`
+              : materialsState === 'ready'
+                ? 'The material for this topic is no longer in your library, so practice could not start. Choose another material below.'
+                : 'Getting your material ready…'}
+          </p>
+        </div>
+      )}
 
       {statusError && <ErrorNotice message={statusError} onRetry={() => { setStatusError(null); getTutorStatus().then(setStatus).catch((e: Error) => setStatusError(e.message)) }} />}
       {!statusError && status && !status.aiConfigured && (
@@ -202,6 +233,11 @@ export default function TutorPage() {
               {evaluation && (
                 <>
                   <EvaluationResult evaluation={evaluation} language={question.language} />
+                  {saved && <ProgressNote recorded={saved.recorded} progress={saved.progress} />}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span id="next-difficulty" className="text-sm text-ink-soft">Next question difficulty:</span>
+                    <DifficultyToggle value={values.difficulty} onChange={(difficulty) => change({ difficulty })} disabled={generating} labelId="next-difficulty" />
+                  </div>
                   <div className="flex flex-wrap gap-3">
                     <button onClick={generate} disabled={generating} className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50">
                       Another question on this topic

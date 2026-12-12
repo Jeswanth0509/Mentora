@@ -5,6 +5,7 @@ import LibraryPage from './pages/LibraryPage'
 import NotFoundPage from './pages/NotFoundPage'
 import ProgressPage from './pages/ProgressPage'
 import TutorPage from './pages/TutorPage'
+import WeakTopicsPage from './pages/WeakTopicsPage'
 
 export default function App() {
   return (
@@ -14,6 +15,7 @@ export default function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/tutor" element={<TutorPage />} />
+        <Route path="/weak-topics" element={<WeakTopicsPage />} />
         <Route path="/progress" element={<ProgressPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

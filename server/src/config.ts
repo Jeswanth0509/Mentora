@@ -58,3 +58,19 @@ export const tutorLimits = {
   retrievedPassages: 5,
   maxEvidenceChars: 5000,
 }
+
+/**
+ * Weak-topic rule, kept in one place so it can be tuned.
+ * A topic needs practice when it has at least `minAttempts` attempts and an average of `lowScore` or less,
+ * OR when its most recent `consecutiveLow` attempts in a row all scored `lowScore` or less.
+ */
+export const analyticsConfig = {
+  lowScore: 5, // out of 10
+  minAttempts: 2,
+  consecutiveLow: 2,
+  trendDelta: 1, // change between the latest two scores that counts as improving / dipping
+  minAttemptsForTrendChart: 3,
+  recentScoresShown: 10,
+  maxActivityItems: 50,
+  defaultActivityItems: 20,
+}

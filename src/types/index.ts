@@ -28,22 +28,6 @@ export interface MaterialDetail extends Material {
   pages: PageText[] | null
 }
 
-export interface Topic {
-  id: string
-  name: string
-  materialName: string
-  understanding: number // 0-100
-  attempted: number
-  correct: number
-  incorrect: number
-}
-
-export interface OverviewStats {
-  questionsAnswered: number
-  averageUnderstanding: number
-  streakDays: number
-}
-
 // ---- AI tutor (mirrors the backend responses) ----
 export type QuestionType = 'explain' | 'why' | 'what_if' | 'find_mistake' | 'apply'
 export type Difficulty = 'easy' | 'medium' | 'hard'
@@ -99,4 +83,55 @@ export interface Evaluation {
 }
 
 export type QuestionResponse = { status: 'ok'; question: TutorQuestion } | InsufficientEvidence
-export type EvaluationResponse = { status: 'ok'; evaluation: Evaluation } | InsufficientEvidence
+export type EvaluationResponse =
+  | { status: 'ok'; evaluation: Evaluation; attemptRecorded: boolean; topicProgress: TopicStats | null }
+  | InsufficientEvidence
+
+// ---- Learning analytics (computed on the server from stored evaluations) ----
+export type TopicStatus = 'insufficient_data' | 'needs_practice' | 'on_track'
+export type Trend = 'new' | 'improving' | 'steady' | 'dipped'
+
+export interface TopicStats {
+  topicId: string
+  topic: string
+  materialId: string
+  materialName: string
+  attempts: number
+  averageScore: number
+  latestScore: number
+  previousScore: number | null
+  consecutiveLowCount: number
+  trend: Trend
+  scoreChange: number | null
+  status: TopicStatus
+  reason: string
+  recentScores: number[]
+  firstPracticedAt: string
+  lastPracticedAt: string
+}
+
+export interface SummaryStats {
+  totalAttempts: number
+  averageScore: number | null
+  topicsPracticed: number
+  topicsNeedingPractice: number
+  lastPracticedAt: string | null
+  canShowTrend: boolean
+}
+
+export interface ActivityItem {
+  attemptId: string
+  materialId: string
+  materialName: string
+  topic: string
+  questionType: QuestionType
+  difficulty: Difficulty
+  score: number
+  verdict: string
+  createdAt: string
+}
+
+export interface ActivityData {
+  recent: ActivityItem[]
+  series: { at: string; score: number }[]
+}

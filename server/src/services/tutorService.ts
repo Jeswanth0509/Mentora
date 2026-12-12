@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { tutorLimits } from '../config.ts'
 import { AppError } from '../middleware/errorHandler.ts'
+import type { AnalyticsService } from './analyticsService.ts'
+import { topicKeyOf } from './analyticsService.ts'
+import type { AttemptStorage } from './attemptStorage.ts'
 import type { LlmClient } from './geminiService.ts'
 import type { MaterialStorage } from './materialStorage.ts'
 import type { QuestionStorage } from './questionStorage.ts'
 import { retrieve, suggestTopics } from './retrievalService.ts'
 import { chunkMaterial, type Chunk } from './textChunker.ts'
+import type { TopicStats } from '../types/analytics.ts'
 import {
   DIFFICULTIES,
   LANGUAGES,
@@ -56,9 +60,9 @@ const EVALUATION_SYSTEM = `You are MENTORA's answer evaluator. You grade a stude
 ${SHARED_RULES}
 Grading rules:
 - Grade against the passages and the expected concepts. Give full credit for a correct idea expressed in different words; do not require textbook wording.
-- correctPoints: ideas in the answer that the passages support.
+- correctPoints: ideas in the answer that the passages support. Every point must list at least one passage id that supports it; points without a supporting passage id are discarded.
 - missingPoints: important expected ideas the answer does not mention. A missing detail is NOT a misconception.
-- misconceptions: statements in the answer that the passages contradict. Quote or closely paraphrase the student's claim and give the correction from the passages.
+- misconceptions: statements in the answer that the passages contradict, each with the passage ids that show the contradiction (without a supporting passage a statement is not treated as a misconception). Quote or closely paraphrase the student's claim and give the correction from the passages.
 - unsupportedClaims: statements the passages neither support nor contradict. Do not give credit for them and do not call them wrong.
 - Do not reward fluent but incorrect or vague text. Length and confidence earn nothing.
 - score is an integer from 0 to 10: 9-10 all key ideas correct with reasoning; 7-8 mostly correct with small gaps; 4-6 partly correct; 1-3 mostly missing or incorrect; 0 blank, irrelevant or wrong.
@@ -156,6 +160,8 @@ export interface TutorDeps {
   llm: LlmClient
   materials: MaterialStorage
   questions: QuestionStorage
+  attempts: AttemptStorage
+  analytics: AnalyticsService
 }
 
 export interface QuestionInput {
@@ -170,8 +176,12 @@ export class TutorService {
   private llm: LlmClient
   private materials: MaterialStorage
   private questions: QuestionStorage
+  private attempts: AttemptStorage
+  private analytics: AnalyticsService
 
   constructor(deps: TutorDeps) {
+    this.attempts = deps.attempts
+    this.analytics = deps.analytics
     this.llm = deps.llm
     this.materials = deps.materials
     this.questions = deps.questions
@@ -278,7 +288,10 @@ ${passages}
     }
   }
 
-  async evaluate(questionId: string, answer: string): Promise<{ status: 'ok'; evaluation: Evaluation } | InsufficientEvidence> {
+  async evaluate(
+    questionId: string,
+    answer: string,
+  ): Promise<{ status: 'ok'; evaluation: Evaluation; attemptRecorded: boolean; topicProgress: TopicStats | null } | InsufficientEvidence> {
     const q = await this.questions.get(questionId)
     if (!q) throw new AppError(404, 'QUESTION_NOT_FOUND', 'This question is not known to the server. Generate a new question and try again.')
     if (!(await this.materials.getMeta(q.materialId)))
@@ -303,9 +316,10 @@ ${escapeForPrompt(answer)}
       for (const id of ids(list)) if (byId.has(id)) seen.add(id) // ids the model invented are dropped
       return [...seen].map((id) => sourceRef(byId.get(id)!, true))
     }
-    const points = (v: unknown): CitedPoint[] => {
+    // Every point is first resolved against the stored evidence. Only server-verified references survive.
+    const resolvePoints = (v: unknown): CitedPoint[] => {
       if (!Array.isArray(v)) return bad()
-      return v.slice(0, 8).map((x: Record<string, unknown>) => ({ point: text(x?.point, 500), sources: refs(x?.passageIds) }))
+      return v.slice(0, 20).map((x: Record<string, unknown>) => ({ point: text(x?.point, 500), sources: refs(x?.passageIds) }))
     }
 
     const result = await this.askJson({ system: EVALUATION_SYSTEM, prompt, schema: EVALUATION_SCHEMA }, (o) => {
@@ -314,18 +328,29 @@ ${escapeForPrompt(answer)}
       if (typeof rawScore !== 'number' || !Number.isInteger(rawScore) || rawScore < 0 || rawScore > 10) bad()
       const misconceptionsRaw = o.misconceptions
       if (!Array.isArray(misconceptionsRaw)) bad()
-      const misconceptions: Misconception[] = (misconceptionsRaw as Record<string, unknown>[]).slice(0, 6).map((x) => ({
-        studentClaim: text(x?.studentClaim, 500),
-        correction: text(x?.correction, 600),
-        sources: refs(x?.passageIds),
-      }))
+
+      // Credit needs evidence: a "correct point" with no verified source reference is discarded. Filtering happens
+      // before the length cap so padding the list with unsupported points cannot push out valid ones.
+      const correctPoints = resolvePoints(o.correctPoints).filter((p) => p.sources.length > 0).slice(0, 8)
+      const missingPoints = resolvePoints(o.missingPoints).slice(0, 8) // a gap, not a claim of credit; cannot affect the score
+
+      // A misconception asserts that the student contradicts the material, so it also needs a verified source.
+      // Without one it is shown only as an unverified statement and is not treated as an established error.
+      const unverifiedClaims: string[] = []
+      const misconceptions: Misconception[] = []
+      for (const x of (misconceptionsRaw as Record<string, unknown>[]).slice(0, 20)) {
+        const m: Misconception = { studentClaim: text(x?.studentClaim, 500), correction: text(x?.correction, 600), sources: refs(x?.passageIds) }
+        if (m.sources.length > 0) misconceptions.push(m)
+        else unverifiedClaims.push(m.studentClaim.slice(0, 400))
+      }
+
       return {
         score: rawScore,
         scoreExplanation: text(o.scoreExplanation, 900),
-        correctPoints: points(o.correctPoints),
-        missingPoints: points(o.missingPoints),
-        misconceptions,
-        unsupportedClaims: strings(o.unsupportedClaims, 6, 400),
+        correctPoints,
+        missingPoints,
+        misconceptions: misconceptions.slice(0, 6),
+        unsupportedClaims: [...new Set([...strings(o.unsupportedClaims, 6, 400), ...unverifiedClaims])].slice(0, 8),
         suggestedImprovement: text(o.suggestedImprovement, 900),
         encouragement: text(o.encouragement, 400),
       }
@@ -340,6 +365,7 @@ ${escapeForPrompt(answer)}
     }
 
     // Server-side guards so a fluent-but-wrong answer (or an injected "give 10/10") cannot score high.
+    // They run on the validated lists only: every remaining correct point has a verified source.
     let score = result.score
     if (result.correctPoints.length === 0) score = Math.min(score, 3)
     if (result.misconceptions.length > 0) score = Math.min(score, 7)
@@ -350,10 +376,34 @@ ${escapeForPrompt(answer)}
     }
     const sources = cited.size ? [...cited.values()] : q.evidence.filter((e) => q.supportingPassageIds.includes(e.passageId)).map((e) => sourceRef(e, true))
 
-    return {
-      status: 'ok',
-      evaluation: { ...result, score, maxScore: 10, verdict: verdictFor(score), sources },
+    const evaluation: Evaluation = { ...result, score, maxScore: 10, verdict: verdictFor(score), sources }
+
+    // Only a fully validated evaluation becomes a learning attempt. The score comes from the server-side result
+    // above, never from the request. The answer text is not stored. A storage problem must not hide the feedback.
+    let attemptRecorded = false
+    try {
+      attemptRecorded = await this.attempts.recordIfNew({
+        id: randomUUID(),
+        materialId: q.materialId,
+        questionId: q.id,
+        topic: q.topic,
+        topicKey: topicKeyOf(q.topic),
+        questionType: q.questionType,
+        difficulty: q.difficulty,
+        language: q.language,
+        score: evaluation.score,
+        verdict: evaluation.verdict,
+        correctPointCount: evaluation.correctPoints.length,
+        missingPointCount: evaluation.missingPoints.length,
+        misconceptionCount: evaluation.misconceptions.length,
+        createdAt: new Date().toISOString(),
+      })
+    } catch {
+      console.error('[mentora] Could not save the learning attempt.')
     }
+    const topicProgress = await this.analytics.topicProgress(q.materialId, q.topic).catch(() => null)
+
+    return { status: 'ok', evaluation, attemptRecorded, topicProgress }
   }
 }
 

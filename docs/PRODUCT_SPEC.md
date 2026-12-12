@@ -26,7 +26,7 @@ Students, university learners and working professionals.
 | 1 | Frontend foundation with demo data (done) |
 | 2 | Express backend, local persistence, PDF and text ingestion, connected Library (done) |
 | 3 | Gemini via backend, lightweight retrieval, grounded question generation and evaluation with source references (done) |
-| 4 | Store answer history, real weak-topic tracking and targeted practice |
+| 4 | Learning-attempt storage, real weak-topic detection, targeted practice, real Progress and Dashboard (done) |
 | 5 | Polish, Hindi quality review, hardening, demo preparation |
 
 ## Guardrails
@@ -51,3 +51,14 @@ Students, university learners and working professionals.
 - **Safety:** uploaded documents and student answers are treated as untrusted data and escaped inside delimited prompt blocks; the model's JSON is validated; scores are capped by server rules; source references are mapped by the server so page numbers cannot be invented.
 - **Privacy:** the Gemini key lives only in `server/.env`. Student answers are not stored or logged.
 - **Known gaps:** keyword retrieval can miss paraphrased topics; no answer history yet; Hindi output quality depends on the model and has not been reviewed by a Hindi speaker.
+
+## Session 4 additions
+
+- **Learning attempts:** each successfully evaluated answer is stored (ids, topic, question type, difficulty, language, score, verdict, point counts, timestamp). Answer text is not stored. Failed or insufficient-evidence evaluations are never recorded; a question is recorded once.
+- **Weak-topic rule (configurable in one place):** needs more practice when a topic has at least 2 answers with an average of 5/10 or lower, or its latest 2 answers in a row scored 5/10 or lower. One answer is "not enough practice yet". Topics from different materials are never merged. No "mastery" claims.
+- **Weak Topics page** (`/weak-topics`): topics needing practice with average, answers, latest score, trend, material, last practised date, a plain-language reason and a Practice button; empty, loading, error and "not enough data" states.
+- **Targeted practice:** reuses the existing question and evaluation endpoints. Opens the Learning Session on the right material and topic with a fresh grounded question; saves the attempt; shows the updated topic status; difficulty can be changed; honest "not covered" message when evidence is missing.
+- **Progress page** (`/progress`): evaluated answers, average score, topics practised, topics needing practice, a score-trend chart (plain SVG, only with at least 3 answers) and recent activity.
+- **Dashboard:** real material count, answers evaluated, average score, topics needing practice and recent activity. The demonstration data and the streak were removed.
+- **Responsible design:** supportive wording ("Needs more practice", "Going well"); reasons are explained; improvement is acknowledged without inventing achievements; deleting a material deletes its learning records.
+- **Security:** analytics are computed on the server from stored records; the browser cannot create attempts or scores; no answer text is stored or logged.

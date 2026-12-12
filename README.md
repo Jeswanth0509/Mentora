@@ -4,18 +4,21 @@
 
 MENTORA is an AI-powered learning app built for the Edvinci AI Hackathon 2026 (problem statement PS-01). It turns your own study material into a tutor that asks understanding-based questions, grades your written answers against the source, and shows exactly which pages the feedback comes from.
 
-## Current status: Session 3 of 5 (source-grounded AI tutor)
+## Current status: Session 4 of 5 (weak-topic tracking and targeted practice)
 
 | Route | Screen | Data |
 | --- | --- | --- |
-| `/dashboard` | Overview, recent materials, weak-topic summary | Material count and recent materials are real; other figures are labelled demonstration data |
+| `/dashboard` | Overview, recent materials, topics needing practice, recent activity | Real |
 | `/library` | Upload PDF, paste text, view extracted text, delete | Real |
-| `/tutor` | Choose material, topic, question type, difficulty and language; answer; get evaluation | Real (Gemini, grounded in your material) |
-| `/progress` | Weak topics | Demonstration data (real tracking comes in Session 4) |
+| `/tutor` | Choose material, topic, type, difficulty, language; answer; evaluation; practice mode | Real (Gemini, grounded in your material) |
+| `/weak-topics` | Topics that need more practice, with reasons, and a Practice button | Real (from your evaluated answers) |
+| `/progress` | Answers evaluated, average score, topics practised, score trend, recent activity | Real (from your evaluated answers) |
 
-**Not built yet:** answer history and real weak-topic tracking, OCR for scanned PDFs, authentication, cloud storage.
+Nothing in the app is demonstration data any more. Numbers only appear when they are backed by stored, evaluated answers.
 
-> **Storage note:** documents, extracted text and generated questions are plain local files (`server/data`, `server/uploads`). This is single-user prototype storage, not production-grade.
+**Not built yet:** OCR for scanned PDFs, authentication, cloud storage, spaced repetition.
+
+> **Storage note:** documents, extracted text, generated questions and learning attempts are plain local files (`server/data`, `server/uploads`). This is single-user prototype storage, not production-grade. Deleting a material also deletes its questions and learning records.
 
 ## Tech stack
 
@@ -59,7 +62,7 @@ Never use a `VITE_` prefix for the key and never commit `server/.env`.
 | `npm run build` | Type-check (frontend and backend) and build the frontend |
 | `npm run lint` | Oxlint |
 | `npm run typecheck:server` | Type-check the backend |
-| `npm test` | All backend tests. Gemini is mocked, so no key and no paid calls |
+| `npm test` | All backend tests (79). Gemini is mocked, so no key and no paid calls |
 | `npm run test:gemini` | One minimal **real** Gemini request (skips if no key is configured) |
 
 ## How the tutor works
@@ -77,7 +80,23 @@ Gemini only ever cites short passage ids (`P1`, `P2`, ...). The server maps each
 
 - Trusted instructions are kept in the system instruction. Student input and document text are in separate delimited blocks, with `<` and `>` escaped so they cannot close a block, and the model is told they are data, not instructions.
 - The model is told to use only the supplied passages and to report insufficient evidence when they are not enough.
-- Server-side rules apply after the model answers: scores must be whole numbers from 0 to 10; an answer with no correct point is capped at 3; an answer with a misconception is capped at 7; invalid or malformed replies are rejected (one retry only).
+- Server-side rules apply after the model answers: scores must be whole numbers from 0 to 10; invalid or malformed replies are rejected (one retry only). Every passage id the model cites is checked against the question's stored evidence. A "correct point" with no verified source is discarded and earns no credit, a misconception without a verified source is shown only as an unverified statement, and then the caps are applied to the validated points: no verified correct point caps the score at 3, a verified misconception caps it at 7.
+
+## Learning attempts and weak topics
+
+**Attempts.** After every *successful* evaluation the server saves one record in `server/data/attempts.json`: material id, question id, topic, question type, difficulty, language, score, verdict, counts of correct points / missing points / misconceptions, and a timestamp. It does **not** store your answer text. Failed requests, abandoned questions and "insufficient evidence" results are never recorded, and a question can only be recorded once (resubmitting it does not add another attempt). The score is the server-validated evaluation result; the browser cannot submit scores or attempts.
+
+**Topics.** Attempts are grouped by material and topic. Spelling variants inside one material ("Page fault", "page faults") are grouped; the same topic name in two different materials is kept separate.
+
+**Weak-topic rule** (all thresholds live in `analyticsConfig` in `server/src/config.ts`):
+
+- Fewer than 2 answers on a topic: *Not enough practice yet*. One low score never flags a topic.
+- *Needs more practice* when the topic has at least 2 answers and an average of 5/10 or lower, **or** its most recent 2 answers in a row each scored 5/10 or lower.
+- Otherwise: *Going well*. MENTORA never calls a topic "mastered".
+- A topic leaves the weak list as soon as the rule no longer holds. If your latest answer is better than the one before, the explanation says so.
+- Each topic also shows attempts, average, latest and previous score, trend (improving / steady / dipped recently), recent scores and last practised date, plus a plain-language reason.
+
+**Targeted practice.** *Practice this topic* opens `/tutor?practice=1&material=<id>&topic=<topic>`. The Learning Session selects that material and topic, calls the normal question endpoint for a fresh question (your chosen language, with page references), evaluates your answer with the normal evaluation endpoint, saves the attempt, and shows how the topic now stands. You can change difficulty and ask for another question. If the material does not cover the topic, MENTORA says so instead of inventing a question.
 
 ## API
 
@@ -90,7 +109,12 @@ Responses are `{ "data": ... }` or `{ "error": { "code", "message" } }`.
 | `GET /api/tutor/status` | Whether AI is configured and which model (never the key) |
 | `GET /api/tutor/topics/:materialId` | Topic suggestions taken from the material |
 | `POST /api/tutor/questions` | `{ materialId, topic, questionType, difficulty, language }` → question or insufficient evidence |
-| `POST /api/tutor/evaluate` | `{ questionId, answer }` → evaluation or insufficient evidence |
+| `POST /api/tutor/evaluate` | `{ questionId, answer }` → evaluation (plus `attemptRecorded` and `topicProgress`) or insufficient evidence |
+| `GET /api/analytics/summary` | Totals: answers evaluated, average score, topics practised, topics needing practice |
+| `GET /api/analytics/topics` | Every practised topic with status, reason and statistics |
+| `GET /api/analytics/weak-topics` | Only topics that need more practice, weakest first |
+| `GET /api/analytics/materials/:materialId` | Summary and topics for one material |
+| `GET /api/analytics/activity?limit=` | Recent evaluated answers and score series (limit 1 to 50) |
 
 Question types: `explain`, `why`, `what_if`, `find_mistake`, `apply`. Difficulties: `easy`, `medium`, `hard`. Languages: `en`, `hi`. Limits: topic 120 characters, answer 4,000 characters.
 
@@ -98,7 +122,8 @@ Question types: `explain`, `why`, `what_if`, `find_mistake`, `apply`. Difficulti
 
 - Retrieval is keyword-based. A topic worded very differently from the material (or typed in Hindi for English notes) may be reported as not covered.
 - Scanned PDFs are rejected (no OCR). Columns and tables may extract in an odd order.
-- Answer history is not stored yet, so weak topics are still demonstration data.
+- Analytics only reflect answers evaluated since Session 4; earlier answers were not stored.
+- Topics are free text, so very different wordings of the same idea are tracked separately.
 - Quality depends on the Gemini model. Evaluations are grounded and validated but can still be imperfect.
 - Single-user local storage with no authentication.
 

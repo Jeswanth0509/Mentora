@@ -2,8 +2,9 @@ import { Sparkles } from 'lucide-react'
 import type { Difficulty, Material, QuestionType } from '../../types'
 import Button from '../common/Button'
 import Card from '../common/Card'
+import DifficultyToggle from './DifficultyToggle'
 import LanguageSelector from './LanguageSelector'
-import { difficultyLabels, questionTypeLabels } from './labels'
+import { questionTypeLabels } from './labels'
 import type { Language } from '../../types'
 
 export interface SetupValues {
@@ -81,22 +82,7 @@ export default function SetupPanel({ materials, values, onChange, suggestedTopic
 
         <div>
           <span className="text-sm font-medium text-ink" id="difficulty-label">Difficulty</span>
-          <div role="radiogroup" aria-labelledby="difficulty-label" className="mt-1.5 inline-flex w-full rounded-xl border border-line bg-white p-1">
-            {(Object.keys(difficultyLabels) as Difficulty[]).map((d) => (
-              <button
-                key={d}
-                role="radio"
-                aria-checked={values.difficulty === d}
-                disabled={busy}
-                onClick={() => onChange({ difficulty: d })}
-                className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                  values.difficulty === d ? 'bg-brand-600 text-white' : 'text-ink-soft hover:text-ink'
-                }`}
-              >
-                {difficultyLabels[d]}
-              </button>
-            ))}
-          </div>
+          <div className="mt-1.5"><DifficultyToggle value={values.difficulty} onChange={(difficulty) => onChange({ difficulty })} disabled={busy} labelId="difficulty-label" /></div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
