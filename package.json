@@ -13,7 +13,9 @@
     "test": "tsx --test server/tests/*.test.ts",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:gemini": "tsx --test server/tests/gemini.live.ts"
+    "test:gemini": "tsx --test server/tests/gemini.live.ts",
+    "start": "NODE_ENV=production tsx server/src/index.ts",
+    "sample:pdf": "tsx scripts/makeSamplePdf.ts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
@@ -26,7 +28,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
@@ -38,8 +41,10 @@
     "@vitejs/plugin-react": "^6.3.0",
     "concurrently": "^10.1.0",
     "oxlint": "^1.94.0",
-    "tsx": "^4.23.15",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

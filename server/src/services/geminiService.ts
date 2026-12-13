@@ -51,7 +51,7 @@ export function createGeminiClient(options: GeminiClientOptions = {}): LlmClient
         throw new AppError(
           503,
           'AI_NOT_CONFIGURED',
-          'The AI tutor is not configured. Add GEMINI_API_KEY to server/.env and restart the server.',
+          'The AI tutor is not configured. Add GEMINI_API_KEY to server/.env (or your host\'s environment settings) and restart the server.',
         )
       }
       try {

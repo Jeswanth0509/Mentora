@@ -11,14 +11,40 @@ for (const envFile of [path.join(serverDir, '.env'), path.join(projectDir, '.env
   if (existsSync(envFile)) process.loadEnvFile(envFile)
 }
 
+export type Env = Record<string, string | undefined>
+
+/**
+ * Where data lives. MENTORA_STORAGE_DIR is the easy option for hosting (point it at a persistent disk; data and
+ * uploads go in subfolders). MENTORA_DATA_DIR / MENTORA_UPLOADS_DIR override each folder individually.
+ */
+export function resolveStorage(env: Env, defaultRoot: string): { dataDir: string; uploadsDir: string; custom: boolean } {
+  const root = env.MENTORA_STORAGE_DIR ? path.resolve(env.MENTORA_STORAGE_DIR) : null
+  const dataDir = env.MENTORA_DATA_DIR ? path.resolve(env.MENTORA_DATA_DIR) : path.join(root ?? defaultRoot, 'data')
+  const uploadsDir = env.MENTORA_UPLOADS_DIR ? path.resolve(env.MENTORA_UPLOADS_DIR) : path.join(root ?? defaultRoot, 'uploads')
+  return { dataDir, uploadsDir, custom: Boolean(root || env.MENTORA_DATA_DIR || env.MENTORA_UPLOADS_DIR) }
+}
+
+const isProduction = process.env.NODE_ENV === 'production'
+const storage = resolveStorage(process.env, serverDir)
+const intEnv = (v: string | undefined, fallback: number) => (v !== undefined && v.trim() !== '' && Number.isInteger(Number(v)) ? Number(v) : fallback)
+
 export const config = {
+  isProduction,
   port: Number(process.env.PORT) || 8787,
   corsOrigins: (process.env.CORS_ORIGIN ?? 'http://localhost:5173,http://127.0.0.1:5173')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  dataDir: process.env.MENTORA_DATA_DIR ? path.resolve(process.env.MENTORA_DATA_DIR) : path.join(serverDir, 'data'),
-  uploadsDir: process.env.MENTORA_UPLOADS_DIR ? path.resolve(process.env.MENTORA_UPLOADS_DIR) : path.join(serverDir, 'uploads'),
+  dataDir: storage.dataDir,
+  uploadsDir: storage.uploadsDir,
+  storageIsCustom: storage.custom,
+  /** The built React app (npm run build). Served by this server in production, so one service does everything. */
+  staticDir: process.env.MENTORA_STATIC_DIR ? path.resolve(process.env.MENTORA_STATIC_DIR) : path.join(projectDir, 'dist'),
+  serveFrontend: process.env.SERVE_FRONTEND ? process.env.SERVE_FRONTEND !== '0' : isProduction,
+  /** Requests per minute per IP for uploads and AI calls. 0 turns the limiter off (the default outside production). */
+  rateLimitPerMinute: Math.max(0, intEnv(process.env.RATE_LIMIT_PER_MINUTE, isProduction ? 60 : 0)),
+  /** Number of reverse-proxy hops to trust for the client IP (hosting platforms put one proxy in front). */
+  trustProxyHops: Math.max(0, intEnv(process.env.TRUST_PROXY, isProduction ? 1 : 0)),
 }
 
 export const limits = {

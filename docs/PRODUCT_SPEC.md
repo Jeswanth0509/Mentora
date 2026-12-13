@@ -27,7 +27,7 @@ Students, university learners and working professionals.
 | 2 | Express backend, local persistence, PDF and text ingestion, connected Library (done) |
 | 3 | Gemini via backend, lightweight retrieval, grounded question generation and evaluation with source references (done) |
 | 4 | Learning-attempt storage, real weak-topic detection, targeted practice, real Progress and Dashboard (done) |
-| 5 | Polish, Hindi quality review, hardening, demo preparation |
+| 5 | Final integration, production readiness, deployment configuration, acceptance tests, demo guide (done; manual browser verification still pending) |
 
 ## Guardrails
 - Never expose or commit an API key; Gemini is called server-side only.
@@ -62,3 +62,12 @@ Students, university learners and working professionals.
 - **Dashboard:** real material count, answers evaluated, average score, topics needing practice and recent activity. The demonstration data and the streak were removed.
 - **Responsible design:** supportive wording ("Needs more practice", "Going well"); reasons are explained; improvement is acknowledged without inventing achievements; deleting a material deletes its learning records.
 - **Security:** analytics are computed on the server from stored records; the browser cannot create attempts or scores; no answer text is stored or logged.
+
+## Session 5 additions
+
+- **Production mode:** one Node service serves the built React app and the API (`npm run build`, `npm start`). Startup validates configuration (Gemini key, port, built frontend, writable storage) and refuses to start with a clear message instead of failing later.
+- **Deployment-ready storage:** `MENTORA_STORAGE_DIR` points all data and uploads at a persistent disk. No machine-specific paths.
+- **Abuse protection for public URLs:** in-memory per-IP limiter on uploads and AI calls, basic security headers, graceful shutdown.
+- **Documentation:** `DEPLOYMENT.md` (including honest persistent-storage and free-tier notes), `DEMO_GUIDE.md` (3-5 minute script and honest fallback), `docs/ACCEPTANCE_TESTS.md` (the five judge tests, automated vs manual).
+- **Demo material:** `npm run sample:pdf` creates two original 10-page PDFs and a sample text file.
+- **Bug fixes found in the audit:** retrying a failed evaluation now uses the current answer text; a slow AI response is reported as a timeout rather than "server not reachable"; error text no longer assumes a local dev server.

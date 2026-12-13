@@ -2,30 +2,54 @@
 
 **Understand deeply. Learn intelligently.**
 
-MENTORA is an AI-powered learning app built for the Edvinci AI Hackathon 2026 (problem statement PS-01). It turns your own study material into a tutor that asks understanding-based questions, grades your written answers against the source, and shows exactly which pages the feedback comes from.
+MENTORA turns a student's own study material into a tutor that checks real understanding. Built for the Edvinci Build with AI hackathon (PS-01: AI for Learning).
 
-## Current status: Session 4 of 5 (weak-topic tracking and targeted practice)
+You upload a PDF or paste notes. MENTORA asks questions that test understanding, grades your written answers against *your* material, shows exactly which pages the feedback comes from, tells you honestly when something is not in the material, and tracks the topics that need more practice.
 
-| Route | Screen | Data |
-| --- | --- | --- |
-| `/dashboard` | Overview, recent materials, topics needing practice, recent activity | Real |
-| `/library` | Upload PDF, paste text, view extracted text, delete | Real |
-| `/tutor` | Choose material, topic, type, difficulty, language; answer; evaluation; practice mode | Real (Gemini, grounded in your material) |
-| `/weak-topics` | Topics that need more practice, with reasons, and a Practice button | Real (from your evaluated answers) |
-| `/progress` | Answers evaluated, average score, topics practised, score trend, recent activity | Real (from your evaluated answers) |
+## Main features
 
-Nothing in the app is demonstration data any more. Numbers only appear when they are backed by stored, evaluated answers.
+- **Study material:** PDF upload (20 MB, validated, text extracted page by page) or pasted notes. Persistent library with a text viewer and deletion.
+- **Understanding-based questions:** explain, why, what if, find the mistake, apply; three difficulty levels; English or Hindi.
+- **Source-grounded evaluation:** score out of 10, correct points, missing points, misconceptions, unsupported claims, improvement tip, and source passages with real PDF page numbers. A point only earns credit if it cites evidence the server can verify.
+- **Honest about gaps:** a topic the material does not cover returns "insufficient evidence" (no AI call, no invented answer).
+- **Weak topics and targeted practice:** a topic is flagged after at least two answers averaging 5/10 or lower, or two low scores in a row, with a plain-language reason. *Practice this topic* opens a fresh question on the same material and topic.
+- **Progress:** answers evaluated, average score, topics practised, score trend (3+ answers) and recent activity, all from stored evaluations. No demonstration data anywhere.
 
-**Not built yet:** OCR for scanned PDFs, authentication, cloud storage, spaced repetition.
+## Technology stack
 
-> **Storage note:** documents, extracted text, generated questions and learning attempts are plain local files (`server/data`, `server/uploads`). This is single-user prototype storage, not production-grade. Deleting a material also deletes its questions and learning records.
-
-## Tech stack
-
-Frontend: Vite, React 19, TypeScript, React Router, Tailwind CSS v4, lucide-react.
+Frontend: React 19, Vite, TypeScript, React Router, Tailwind CSS v4, lucide-react.
 Backend: Node.js 22+, Express 5, TypeScript (run with `tsx`), multer, `pdfjs-dist`, `@google/genai` (official Google Gen AI SDK).
+Storage: local JSON and PDF files (no database). Tests: Node's built-in test runner.
 
-## Setup (macOS)
+## Architecture
+
+```
+Browser (React)  ──/api──▶  Express server (one Node process)
+                              ├─ routes/        materials, tutor, analytics
+                              ├─ services/
+                              │    pdfExtractor      pdfjs-dist, page by page
+                              │    textChunker       ~900-char overlapping chunks, one page each
+                              │    retrievalService  BM25 keyword ranking, one material at a time
+                              │    geminiService     the ONLY place that talks to Gemini
+                              │    tutorService      prompts, validation, source checking, score guards
+                              │    analyticsService  weak-topic rule, summaries
+                              │    *Storage          atomic JSON/file storage
+                              └─ serves the built React app in production
+Storage folder: data/{materials,questions,attempts}.json, data/texts/*.json, uploads/*.pdf
+```
+
+How a question and an answer flow:
+
+1. The server retrieves at most 5 passages from the selected material for the topic. If most of the topic's key terms are not in them, it returns *insufficient evidence* without calling Gemini.
+2. Gemini writes a question from those passages. Expected concepts and evidence stay on the server.
+3. The browser sends only a question id and the answer. The server asks Gemini to grade against the stored evidence, then validates the reply: whole-number score 0-10, every cited passage id must exist in the stored evidence, points without a verified source are discarded, and score caps apply (no verified correct point: at most 3; a verified misconception: at most 7).
+4. A successful evaluation is saved as a learning attempt (scores and counts only, not your answer text), which feeds Weak Topics and Progress.
+
+Uploaded documents and answers are treated as untrusted data (escaped and delimited in the prompt). The Gemini key exists only on the server.
+
+## Local setup (macOS)
+
+Requires Node.js 22 or newer.
 
 ```bash
 npm install
@@ -33,98 +57,74 @@ cp server/.env.example server/.env     # then edit server/.env
 npm run dev                            # API on :8787, frontend on :5173
 ```
 
-Open http://localhost:5173.
+Open http://localhost:5173. Create a Gemini key at https://aistudio.google.com/apikey and put it in `server/.env` (this file is git-ignored and never shipped):
 
-### Gemini configuration
+```
+GEMINI_API_KEY=<your key>
+GEMINI_MODEL=gemini-3.8-flash
+```
 
-All AI calls happen in the backend. The browser never sees the key.
+Without a key the library still works and the tutor page explains that AI is not configured. `GEMINI_MODEL` is optional; the default is `gemini-3.8-flash`. To change the model, edit it in `server/.env` and restart. Never use a `VITE_` prefix for the key.
 
-1. Create a key at https://aistudio.google.com/apikey.
-2. Put it in **`server/.env`** (this file is ignored by Git and excluded from the ZIP):
+### Environment variables
 
-   ```
-   GEMINI_API_KEY=<your key>
-   GEMINI_MODEL=gemini-3.8-flash
-   ```
-3. Restart the backend. The startup log says whether a key was detected (it never prints the key).
+`server/.env.example` lists every variable with comments. The important ones:
 
-`GEMINI_MODEL` is optional. If it is missing, MENTORA uses `gemini-3.8-flash`, the current stable Flash model according to the [Gemini models page](https://ai.google.dev/gemini-api/docs/models). To change the model, set `GEMINI_MODEL` in `server/.env` (for example `gemini-3.6-flash`, or the cheaper `gemini-3.5-flash-lite`) and restart. `gemini-2.5-flash` is deprecated. Without a key the Library still works, and the tutor page explains that AI is not configured.
-
-Never use a `VITE_` prefix for the key and never commit `server/.env`.
+| Variable | Purpose |
+| --- | --- |
+| `GEMINI_API_KEY` | Gemini key (secret, server only). Required in production. |
+| `GEMINI_MODEL` | Model id (default `gemini-3.8-flash`). |
+| `MENTORA_STORAGE_DIR` | One folder for all data and uploads. Point it at a persistent disk when deployed. |
+| `PORT` | Server port (hosts set it; default 8787). |
+| `NODE_ENV=production` | Serve the built frontend and validate configuration at startup. |
+| `RATE_LIMIT_PER_MINUTE`, `TRUST_PROXY` | Limiter for uploads/AI calls (default 60 and 1 in production). |
+| `MENTORA_ALLOW_NO_AI` | `1` allows production to start without a key. |
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Frontend and backend together |
+| `npm run dev` | Frontend and backend together (development) |
 | `npm run dev:web` / `npm run dev:server` | One side only |
-| `npm run start:server` | Backend without file watching |
-| `npm run build` | Type-check (frontend and backend) and build the frontend |
+| `npm run build` | Type-check frontend and backend, build the frontend into `dist/` |
+| `npm start` | Production server (serves `dist/` and the API on one port) |
+| `npm test` | All backend tests (124). Gemini is mocked: no key, no paid calls |
+| `npm run test:gemini` | One minimal **real** Gemini request (skips if no key) |
 | `npm run lint` | Oxlint |
 | `npm run typecheck:server` | Type-check the backend |
-| `npm test` | All backend tests (79). Gemini is mocked, so no key and no paid calls |
-| `npm run test:gemini` | One minimal **real** Gemini request (skips if no key is configured) |
+| `npm run sample:pdf` | Create two 10-page sample PDFs and a sample text file in `sample-output/` |
 
-## How the tutor works
+## Production build and deployment
 
-1. **Retrieval (on the server, no embeddings).** The selected material's text is split into chunks of about 900 characters with 150 characters of overlap, ending on sentence or word boundaries. PDF chunks never cross a page boundary, so each carries one exact page number. Pasted text is labelled "Pasted notes". Chunks are ranked for the student's topic with BM25 (a deterministic keyword score, with light stemming). Only that one material is ever searched. At most 5 passages (about 5,000 characters) go to Gemini.
-2. **Evidence check.** If fewer than 60% of the topic's key terms appear in the best passages, MENTORA returns "insufficient evidence" without calling Gemini and suggests topics found in the material. It does not answer from general knowledge.
-3. **Question.** Gemini receives the passages and writes one question, a learning objective, expected concepts and the ids of the supporting passages. The expected concepts and evidence stay on the server in `server/data/questions.json` (latest 300 questions).
-4. **Evaluation.** The browser sends only `questionId` and the answer. The server loads the stored evidence and expected concepts and asks Gemini for a score out of 10, correct points, missing points, misconceptions, unsupported claims, an improvement tip and encouragement. The reply is validated before it is returned.
+```bash
+npm run build
+npm start        # http://localhost:8787 (set PORT / GEMINI_API_KEY / MENTORA_STORAGE_DIR as needed)
+```
 
-### How source references work
+`render.yaml` and **`DEPLOYMENT.md`** describe deploying as one Node web service (for example on Render), including the persistent-disk requirement, secrets, environment variables and a free-tier warning. Nothing has been deployed by me.
 
-Gemini only ever cites short passage ids (`P1`, `P2`, ...). The server maps each id to the real label and page number stored when the passage was retrieved ("Page 6" or "Pasted notes") and attaches the excerpt itself. Unknown ids are dropped, so the AI cannot invent a page number or a quotation.
+## Testing
 
-### Hallucination and injection safeguards
+- `npm test` runs the automated suites: materials and PDF upload (Session 2), retrieval and tutor (3), analytics and weak topics (4), the five judge scenarios, production behaviour (static serving, startup checks, rate limiting) and browser error messages.
+- `docs/ACCEPTANCE_TESTS.md` lists the five hackathon judge tests with steps, expected results, what is automated and what still needs a manual browser run with a real key.
+- Not covered by automation: the React screens in a real browser and the quality of real Gemini output (including Hindi).
 
-- Trusted instructions are kept in the system instruction. Student input and document text are in separate delimited blocks, with `<` and `>` escaped so they cannot close a block, and the model is told they are data, not instructions.
-- The model is told to use only the supplied passages and to report insufficient evidence when they are not enough.
-- Server-side rules apply after the model answers: scores must be whole numbers from 0 to 10; invalid or malformed replies are rejected (one retry only). Every passage id the model cites is checked against the question's stored evidence. A "correct point" with no verified source is discarded and earns no credit, a misconception without a verified source is shown only as an unverified statement, and then the caps are applied to the validated points: no verified correct point caps the score at 3, a verified misconception caps it at 7.
+## Demonstration
 
-## Learning attempts and weak topics
+See **`DEMO_GUIDE.md`**: a 3-5 minute script, sample material (`npm run sample:pdf`), expected outcomes and an honest fallback if the AI is unavailable.
 
-**Attempts.** After every *successful* evaluation the server saves one record in `server/data/attempts.json`: material id, question id, topic, question type, difficulty, language, score, verdict, counts of correct points / missing points / misconceptions, and a timestamp. It does **not** store your answer text. Failed requests, abandoned questions and "insufficient evidence" results are never recorded, and a question can only be recorded once (resubmitting it does not add another attempt). The score is the server-validated evaluation result; the browser cannot submit scores or attempts.
+## Known limitations
 
-**Topics.** Attempts are grouped by material and topic. Spelling variants inside one material ("Page fault", "page faults") are grouped; the same topic name in two different materials is kept separate.
+- Retrieval is keyword-based (BM25, no embeddings). A topic worded very differently from the material, or typed in Hindi for English notes, may be reported as not covered.
+- Scanned PDFs are rejected (no OCR); columns and tables may extract in an odd order.
+- Grading comes from Gemini and can be imperfect; validation prevents unsupported credit but cannot judge whether a cited passage truly supports a point.
+- Hindi is supported for questions and feedback; interface labels stay in English, and Hindi wording quality has not been reviewed by a Hindi speaker.
+- Single shared library, **no authentication**. On a public URL anyone can use your Gemini quota (a per-IP limiter helps but is not a substitute) and see all materials.
+- Local file storage for one instance: it needs a persistent disk when deployed and is not suited to multiple instances.
+- Analytics exist only for answers evaluated since Session 4.
+- The React screens have not been verified in a real browser by me; mobile layouts in particular need a manual check.
+- No Content-Security-Policy header is set (basic security headers are). Fonts load from Google Fonts with system-font fallback.
 
-**Weak-topic rule** (all thresholds live in `analyticsConfig` in `server/src/config.ts`):
+## More documentation
 
-- Fewer than 2 answers on a topic: *Not enough practice yet*. One low score never flags a topic.
-- *Needs more practice* when the topic has at least 2 answers and an average of 5/10 or lower, **or** its most recent 2 answers in a row each scored 5/10 or lower.
-- Otherwise: *Going well*. MENTORA never calls a topic "mastered".
-- A topic leaves the weak list as soon as the rule no longer holds. If your latest answer is better than the one before, the explanation says so.
-- Each topic also shows attempts, average, latest and previous score, trend (improving / steady / dipped recently), recent scores and last practised date, plus a plain-language reason.
-
-**Targeted practice.** *Practice this topic* opens `/tutor?practice=1&material=<id>&topic=<topic>`. The Learning Session selects that material and topic, calls the normal question endpoint for a fresh question (your chosen language, with page references), evaluates your answer with the normal evaluation endpoint, saves the attempt, and shows how the topic now stands. You can change difficulty and ask for another question. If the material does not cover the topic, MENTORA says so instead of inventing a question.
-
-## API
-
-Responses are `{ "data": ... }` or `{ "error": { "code", "message" } }`.
-
-| Method and path | Purpose |
-| --- | --- |
-| `GET /api/health` | Health check |
-| `GET /api/materials`, `POST /api/materials/upload`, `POST /api/materials/text`, `GET /api/materials/:id`, `DELETE /api/materials/:id` | Material management (Session 2) |
-| `GET /api/tutor/status` | Whether AI is configured and which model (never the key) |
-| `GET /api/tutor/topics/:materialId` | Topic suggestions taken from the material |
-| `POST /api/tutor/questions` | `{ materialId, topic, questionType, difficulty, language }` → question or insufficient evidence |
-| `POST /api/tutor/evaluate` | `{ questionId, answer }` → evaluation (plus `attemptRecorded` and `topicProgress`) or insufficient evidence |
-| `GET /api/analytics/summary` | Totals: answers evaluated, average score, topics practised, topics needing practice |
-| `GET /api/analytics/topics` | Every practised topic with status, reason and statistics |
-| `GET /api/analytics/weak-topics` | Only topics that need more practice, weakest first |
-| `GET /api/analytics/materials/:materialId` | Summary and topics for one material |
-| `GET /api/analytics/activity?limit=` | Recent evaluated answers and score series (limit 1 to 50) |
-
-Question types: `explain`, `why`, `what_if`, `find_mistake`, `apply`. Difficulties: `easy`, `medium`, `hard`. Languages: `en`, `hi`. Limits: topic 120 characters, answer 4,000 characters.
-
-## Current limitations
-
-- Retrieval is keyword-based. A topic worded very differently from the material (or typed in Hindi for English notes) may be reported as not covered.
-- Scanned PDFs are rejected (no OCR). Columns and tables may extract in an odd order.
-- Analytics only reflect answers evaluated since Session 4; earlier answers were not stored.
-- Topics are free text, so very different wordings of the same idea are tracked separately.
-- Quality depends on the Gemini model. Evaluations are grounded and validated but can still be imperfect.
-- Single-user local storage with no authentication.
-
-See `docs/PRODUCT_SPEC.md` and `docs/SESSION_LOG.md`.
+`DEPLOYMENT.md`, `DEMO_GUIDE.md`, `docs/PRODUCT_SPEC.md`, `docs/ACCEPTANCE_TESTS.md`, `docs/SESSION_LOG.md`.

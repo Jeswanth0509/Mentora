@@ -14,7 +14,8 @@ import { useMaterials } from '../hooks/useMaterials'
 import type { Evaluation, InsufficientEvidence, TopicStats, TutorQuestion } from '../types'
 import { parsePracticeParams } from '../utils/practice'
 
-type Failed = { message: string; retry: () => void } | null
+// Which step failed. Retrying calls the CURRENT generate/submit, so edits made after the failure are not lost.
+type Failed = { message: string; step: 'generate' | 'evaluate' } | null
 
 export default function TutorPage() {
   const { materials, state: materialsState, error: materialsError, reload } = useMaterials()
@@ -80,7 +81,7 @@ export default function TutorPage() {
       if (res.status === 'ok') setQuestion(res.question)
       else setInsufficient(res)
     } catch (e) {
-      setFailed({ message: e instanceof Error ? e.message : 'Could not generate a question.', retry: generate })
+      setFailed({ message: e instanceof Error ? e.message : 'Could not generate a question.', step: 'generate' })
     } finally {
       setGenerating(false)
     }
@@ -98,7 +99,7 @@ export default function TutorPage() {
         setAnsweredCount((n) => n + 1)
       } else setInsufficient(res)
     } catch (e) {
-      setFailed({ message: e instanceof Error ? e.message : 'Could not evaluate your answer.', retry: submit })
+      setFailed({ message: e instanceof Error ? e.message : 'Could not evaluate your answer.', step: 'evaluate' })
     } finally {
       setEvaluating(false)
     }
@@ -212,7 +213,7 @@ export default function TutorPage() {
             </div>
           )}
 
-          {failed && <ErrorNotice message={failed.message} onRetry={failed.retry} />}
+          {failed && <ErrorNotice message={failed.message} onRetry={failed.step === 'generate' ? generate : submit} />}
 
           {question && (
             <>

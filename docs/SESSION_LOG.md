@@ -146,3 +146,30 @@ Valid id earns credit; invented-only ids earn none; no ids or non-string ids ear
 - A valid id only proves the cited passage exists in the question's evidence, not that it truly supports the specific point. Semantic support is still the model's judgement.
 - Missing points may legitimately show no references.
 - A point discarded for lacking a source is not shown to the student, which can occasionally withhold credit for a genuinely correct idea the model failed to cite. The score explanation is the model's own text and may not mention this.
+
+## Session 5 of 5: Final integration, deployment readiness, hackathon preparation
+
+### Audit findings and fixes
+- **Frontend retry bug:** after a failed evaluation, "Try again" resubmitted the old answer text even if the student had edited it. It now calls the current submit/generate function.
+- **Misleading timeout message:** a slow AI response (90 s client timeout) was shown as "can't reach the server". It now says the request is taking longer than expected. Network errors now also mention that the server may be starting up, instead of assuming `npm run dev`.
+- **Production gaps** (not bugs in development, but blockers for deployment): no way to serve the built frontend, no configurable single storage folder, no startup validation, no limiter on a public AI endpoint, no graceful shutdown, `tsx` only a dev dependency. All added (see below).
+- Reviewed with no defect found: PDF upload and validation, page-number preservation, source validation, weak-topic rules, deletion of material, questions and attempts, persistence across restarts (verified with a real process restart), secrets handling (no key patterns in the built frontend; a fake key never appeared in logs, API responses or the bundle), `npm audit --omit=dev` (0 vulnerabilities).
+
+### Work completed
+- Static serving of `dist/` with SPA fallback and cache headers; API paths stay JSON.
+- `MENTORA_STORAGE_DIR`; startup configuration checks and writable-storage check; refuses to start on errors.
+- Rate limiter, trust-proxy setting, security headers, SIGTERM/SIGINT handling.
+- `npm start` (production), `sample:pdf`, `engines` (Node >= 22); `tsx` moved to dependencies.
+- `render.yaml`, `DEPLOYMENT.md`, `DEMO_GUIDE.md`, `docs/ACCEPTANCE_TESTS.md`, `server/.env.example` updated, README rewritten.
+- Tests: `acceptance.test.ts` (8), `production.test.ts` (22), `clientErrors.test.ts` (5).
+
+### Files
+New: `render.yaml`, `DEPLOYMENT.md`, `DEMO_GUIDE.md`, `docs/ACCEPTANCE_TESTS.md`, `scripts/{sampleMaterial,makeSamplePdf}.ts`, `server/src/startupChecks.ts`, `server/src/middleware/rateLimit.ts`, `server/tests/{acceptance,production,clientErrors}.test.ts`.
+Modified: `server/src/{app,config,index}.ts`, `server/src/services/geminiService.ts` (message only), `server/tsconfig.json`, `src/api/client.ts`, `src/pages/TutorPage.tsx`, `package.json` and lockfile, `server/.env.example`, `.gitignore`, `README.md`, `docs/PRODUCT_SPEC.md`.
+
+### Tests performed
+`npm test`: 124 tests, 124 passed. `npm run build`, `npm run lint` (0 warnings, 0 errors) and `npm run typecheck:server` passed. Real-process production smoke test (server started as the host would, real sample PDFs, real restart, real deletion) passed.
+Not performed: any browser test, any live Gemini call, any deployment.
+
+### Known limitations
+See the README. Main ones: no authentication, keyword retrieval, manual browser and live-Gemini verification still pending, local-file storage needs a persistent disk.

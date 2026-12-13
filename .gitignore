@@ -38,3 +38,7 @@ server/uploads/*
 !server/uploads/.gitkeep
 *.corrupt-*
 *.tmp
+
+# Generated sample material for demos
+sample-output/
+local-data/

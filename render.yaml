@@ -1,0 +1,33 @@
+# Render Blueprint for MENTORA: ONE Node web service that serves the React frontend and the Express API.
+#
+# IMPORTANT, read before using:
+# - A persistent disk (so uploaded materials, questions and learning progress survive deploys and restarts) is only
+#   available on PAID Render web services. This file uses `plan: starter` for that reason.
+# - On a free web service the filesystem is erased on every deploy/restart and the service sleeps when idle. Remove the
+#   `disk` block and set `plan: free` only for a throw-away demo. See DEPLOYMENT.md.
+# - GEMINI_API_KEY is deliberately not given a value here. Render asks for it when the Blueprint is created
+#   (sync: false), and you can change it later under Environment in the dashboard. Never commit a real key.
+# - I could not run Render from the build environment, so review these fields in the dashboard after creating the service.
+services:
+  - type: web
+    name: mentora
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: MENTORA_STORAGE_DIR
+        value: /var/data/mentora
+    disk:
+      name: mentora-data
+      mountPath: /var/data
+      sizeGB: 1

@@ -8,7 +8,9 @@ export class ApiError extends Error {
   }
 }
 
-export const UNREACHABLE = "Can't reach the MENTORA server. Make sure it is running (npm run dev) and try again."
+export const UNREACHABLE =
+  "Can't reach the MENTORA server. It may still be starting up, so wait a few seconds and try again. If you run MENTORA yourself, make sure the server is running (npm run dev)."
+export const TIMED_OUT = 'This is taking longer than expected. The AI may be busy, so please try again in a moment.'
 
 async function parse<T>(res: Response): Promise<T> {
   let body: unknown = null
@@ -29,7 +31,9 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response
   try {
     res = await fetch(url, init)
-  } catch {
+  } catch (err) {
+    // AbortSignal.timeout() rejects with a TimeoutError; that is a slow response, not a missing server.
+    if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw new ApiError(TIMED_OUT, 'TIMEOUT', 0)
     throw new ApiError(UNREACHABLE, 'NETWORK', 0)
   }
   return parse<T>(res)
