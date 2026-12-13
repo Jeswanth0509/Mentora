@@ -12,7 +12,7 @@ services:
   - type: web
     name: mentora
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
@@ -25,9 +25,4 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-3.8-flash
-      - key: MENTORA_STORAGE_DIR
-        value: /var/data/mentora
-    disk:
-      name: mentora-data
-      mountPath: /var/data
-      sizeGB: 1
+
